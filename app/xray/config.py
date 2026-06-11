@@ -362,6 +362,48 @@ class XRayConfig(dict):
     def copy(self):
         return deepcopy(self)
 
+    def slice_inbounds(self, tags, api_port: int = None) -> "XRayConfig":
+        """
+        Return a new XRayConfig that keeps only the inbounds whose tag is in
+        ``tags`` (the API inbound is always kept). Outbounds, dns and policy are
+        preserved as-is; routing rules referencing dropped inbounds are pruned,
+        and any rule left with an empty ``inboundTag`` list is removed.
+
+        Used to give each xray instance on a node its own disjoint slice of the
+        master config. ``api_port`` overrides the gRPC API port for the slice so
+        co-located instances don't collide.
+        """
+        tagset = set(tags)
+        raw = deepcopy(dict(self))
+
+        # Drop API_INBOUND here; the XRayConfig constructor re-injects a fresh
+        # one (with the requested api_port) via _apply_api's clean path.
+        raw['inbounds'] = [
+            ib for ib in raw.get('inbounds', [])
+            if ib.get('tag') in tagset and ib.get('tag') != 'API_INBOUND'
+        ]
+        kept = {ib.get('tag') for ib in raw['inbounds']}
+
+        rules = raw.get('routing', {}).get('rules')
+        if isinstance(rules, list):
+            pruned = []
+            for rule in rules:
+                if rule.get('outboundTag') == 'API':
+                    continue  # auto-injected API rule, re-added by _apply_api
+                itags = rule.get('inboundTag')
+                if isinstance(itags, list):
+                    rule = {**rule, 'inboundTag': [t for t in itags if t in kept]}
+                    if not rule['inboundTag']:
+                        continue  # rule no longer targets any kept inbound
+                pruned.append(rule)
+            raw['routing'] = {**raw['routing'], 'rules': pruned}
+
+        return XRayConfig(
+            raw,
+            api_host=self.api_host,
+            api_port=api_port if api_port is not None else self.api_port,
+        )
+
     def include_db_users(self) -> XRayConfig:
         config = self.copy()
 
