@@ -19,6 +19,7 @@ from app.db.models import (
     Node,
     NodeUsage,
     NodeUserUsage,
+    NodeXRayInstance,
     NotificationReminder,
     Proxy,
     ProxyHost,
@@ -30,7 +31,14 @@ from app.db.models import (
     UserUsageResetLogs,
 )
 from app.models.admin import AdminCreate, AdminModify, AdminPartialModify
-from app.models.node import NodeCreate, NodeModify, NodeStatus, NodeUsageResponse
+from app.models.node import (
+    NodeCreate,
+    NodeModify,
+    NodeStatus,
+    NodeUsageResponse,
+    NodeXRayInstanceCreate,
+    NodeXRayInstanceModify,
+)
 from app.models.proxy import ProxyHost as ProxyHostModify
 from app.models.user import (
     ReminderType,
@@ -1393,6 +1401,58 @@ def update_node_status(db: Session, dbnode: Node, status: NodeStatus, message: s
     db.commit()
     db.refresh(dbnode)
     return dbnode
+
+
+def get_node_instances(db: Session, node_id: Optional[int]) -> List[NodeXRayInstance]:
+    """
+    Lists the xray instances defined for a node (node_id=None for the
+    local/master core).
+    """
+    return db.query(NodeXRayInstance).filter(NodeXRayInstance.node_id == node_id).all()
+
+
+def get_node_instance_by_id(db: Session, instance_id: int) -> Optional[NodeXRayInstance]:
+    """Retrieves a single xray instance by its primary key."""
+    return db.query(NodeXRayInstance).filter(NodeXRayInstance.id == instance_id).first()
+
+
+def create_node_instance(
+    db: Session, instance: NodeXRayInstanceCreate, node_id: Optional[int] = None
+) -> NodeXRayInstance:
+    """Creates a new xray instance definition for a node (or the local core)."""
+    dbinstance = NodeXRayInstance(
+        node_id=node_id,
+        name=instance.name,
+        api_port=instance.api_port,
+        inbound_tags=instance.inbound_tags,
+        status=NodeStatus.connecting,
+    )
+    db.add(dbinstance)
+    db.commit()
+    db.refresh(dbinstance)
+    return dbinstance
+
+
+def update_node_instance(
+    db: Session, dbinstance: NodeXRayInstance, modify: NodeXRayInstanceModify
+) -> NodeXRayInstance:
+    """Updates an xray instance definition."""
+    if modify.name is not None:
+        dbinstance.name = modify.name
+    if modify.api_port is not None:
+        dbinstance.api_port = modify.api_port
+    if modify.inbound_tags is not None:
+        dbinstance.inbound_tags = modify.inbound_tags
+    db.commit()
+    db.refresh(dbinstance)
+    return dbinstance
+
+
+def remove_node_instance(db: Session, dbinstance: NodeXRayInstance) -> NodeXRayInstance:
+    """Deletes an xray instance definition."""
+    db.delete(dbinstance)
+    db.commit()
+    return dbinstance
 
 
 def create_notification_reminder(

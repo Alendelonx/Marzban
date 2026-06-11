@@ -65,6 +65,35 @@ class NodeResponse(Node):
     model_config = ConfigDict(from_attributes=True)
 
 
+class NodeXRayInstanceBase(BaseModel):
+    name: str = "default"
+    api_port: int
+    inbound_tags: List[str] = Field(default_factory=list)
+
+
+class NodeXRayInstanceCreate(NodeXRayInstanceBase):
+    model_config = ConfigDict(json_schema_extra={
+        "example": {
+            "name": "reality-443",
+            "api_port": 62052,
+            "inbound_tags": ["VLESS-XHTTP-REALITY"]
+        }
+    })
+
+
+class NodeXRayInstanceModify(BaseModel):
+    name: Optional[str] = Field(None, nullable=True)
+    api_port: Optional[int] = Field(None, nullable=True)
+    inbound_tags: Optional[List[str]] = Field(None, nullable=True)
+
+
+class NodeXRayInstanceResponse(NodeXRayInstanceBase):
+    id: int
+    node_id: Optional[int] = None
+    status: NodeStatus
+    model_config = ConfigDict(from_attributes=True)
+
+
 class NodeUsageResponse(BaseModel):
     node_id: Optional[int] = None
     node_name: str

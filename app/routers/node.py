@@ -17,6 +17,9 @@ from app.models.node import (
     NodeSettings,
     NodeStatus,
     NodesUsageResponse,
+    NodeXRayInstanceCreate,
+    NodeXRayInstanceModify,
+    NodeXRayInstanceResponse,
 )
 from app.models.proxy import ProxyHost
 from app.utils import responses
@@ -68,6 +71,76 @@ def add_node(
 
     logger.info(f'New node "{dbnode.name}" added')
     return dbnode
+
+
+@router.get("/node/{node_id}/instances", response_model=List[NodeXRayInstanceResponse])
+def get_node_instances(
+    node_id: int,
+    db: Session = Depends(get_db),
+    _: Admin = Depends(Admin.check_sudo_admin),
+):
+    """List the xray instances defined for a node."""
+    if not crud.get_node_by_id(db, node_id):
+        raise HTTPException(status_code=404, detail="Node not found")
+    return crud.get_node_instances(db, node_id)
+
+
+@router.post("/node/{node_id}/instances", response_model=NodeXRayInstanceResponse, responses={409: responses._409})
+def add_node_instance(
+    node_id: int,
+    new_instance: NodeXRayInstanceCreate,
+    db: Session = Depends(get_db),
+    _: Admin = Depends(Admin.check_sudo_admin),
+):
+    """Define a new xray instance (a disjoint slice of inbounds) on a node."""
+    if not crud.get_node_by_id(db, node_id):
+        raise HTTPException(status_code=404, detail="Node not found")
+    try:
+        dbinstance = crud.create_node_instance(db, new_instance, node_id=node_id)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail=f'Instance "{new_instance.name}" or its api_port already exists on this node',
+        )
+    logger.info(f'Xray instance "{dbinstance.name}" added to node {node_id}')
+    return dbinstance
+
+
+@router.put("/node/{node_id}/instances/{instance_id}", response_model=NodeXRayInstanceResponse)
+def modify_node_instance(
+    node_id: int,
+    instance_id: int,
+    modified_instance: NodeXRayInstanceModify,
+    db: Session = Depends(get_db),
+    _: Admin = Depends(Admin.check_sudo_admin),
+):
+    """Update an xray instance definition."""
+    dbinstance = crud.get_node_instance_by_id(db, instance_id)
+    if not dbinstance or dbinstance.node_id != node_id:
+        raise HTTPException(status_code=404, detail="Instance not found")
+    try:
+        dbinstance = crud.update_node_instance(db, dbinstance, modified_instance)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Instance name or api_port conflicts")
+    return dbinstance
+
+
+@router.delete("/node/{node_id}/instances/{instance_id}")
+def remove_node_instance(
+    node_id: int,
+    instance_id: int,
+    db: Session = Depends(get_db),
+    _: Admin = Depends(Admin.check_sudo_admin),
+):
+    """Delete an xray instance definition."""
+    dbinstance = crud.get_node_instance_by_id(db, instance_id)
+    if not dbinstance or dbinstance.node_id != node_id:
+        raise HTTPException(status_code=404, detail="Instance not found")
+    crud.remove_node_instance(db, dbinstance)
+    logger.info(f'Xray instance "{dbinstance.name}" removed from node {node_id}')
+    return {"detail": "Instance successfully deleted"}
 
 
 @router.get("/node/{node_id}", response_model=NodeResponse)
