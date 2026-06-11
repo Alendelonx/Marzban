@@ -118,6 +118,7 @@ def modify_core_config(
         raise HTTPException(status_code=400, detail=str(err))
 
     xray.config = config
+    xray.config_manager.set_config(config)  # keep the instance-aware view in sync
     with open(XRAY_JSON, "w") as f:
         f.write(json.dumps(payload, indent=4))
 

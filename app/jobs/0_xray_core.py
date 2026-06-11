@@ -42,10 +42,11 @@ def start_core():
     config = xray.config.include_db_users()
     logger.info(f"Xray core config generated in {(time.time() - start_time):.2f} seconds")
 
-    # main core
+    # main core (starts the single default instance, or several local
+    # instances if the operator defined any — see start_local_core)
     logger.info("Starting main Xray core")
     try:
-        xray.core.start(config)
+        xray.operations.start_local_core(config)
     except Exception:
         traceback.print_exc()
 

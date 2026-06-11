@@ -289,6 +289,44 @@ def restart_node(node_id, config=None):
             pass
 
 
+def start_local_core(config=None):
+    """
+    Start the local/master xray core.
+
+    If the operator has defined explicit local instances (node_id IS NULL in
+    node_xray_instances), each is started with its own config slice on its own
+    gRPC api port, plus the implicit DEFAULT_INSTANCE catch-all that serves any
+    inbound not claimed by another instance.
+
+    With no instance rows this is byte-for-byte the classic single-core path
+    (xray.core.start(config)), so existing deployments are unaffected.
+    """
+    from app.xray.config_manager import DEFAULT_INSTANCE
+
+    if config is None:
+        config = xray.config.include_db_users()
+
+    with GetDB() as db:
+        instances = crud.get_node_instances(db, None)
+
+    if not instances:
+        xray.core.start(config)
+        return
+
+    for inst in instances:
+        xray.config_manager.assign(inst.name, list(inst.inbound_tags or []), inst.api_port)
+
+    names = [DEFAULT_INSTANCE] + [i.name for i in instances if i.name != DEFAULT_INSTANCE]
+    for name in names:
+        try:
+            slice_cfg = xray.config_manager.slice_for(name, include_db_users=True)
+            if not slice_cfg.inbounds_by_tag:
+                continue  # nothing for this instance to serve
+            xray.core.start_instance(name, slice_cfg)
+        except Exception as e:
+            logger.error(f"Failed to start local xray instance '{name}': {e}")
+
+
 __all__ = [
     "add_user",
     "remove_user",
@@ -296,4 +334,5 @@ __all__ = [
     "remove_node",
     "connect_node",
     "restart_node",
+    "start_local_core",
 ]
