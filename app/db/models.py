@@ -309,6 +309,12 @@ class Node(Base):
     user_usages = relationship("NodeUserUsage", back_populates="node", cascade="all, delete-orphan")
     usages = relationship("NodeUsage", back_populates="node", cascade="all, delete-orphan")
     usage_coefficient = Column(Float, nullable=False, server_default=text("1.0"), default=1)
+    # Explicit transport type for the node connection. Replaces the runtime
+    # raw-socket protocol probe in XRayNode.__new__. Values: "rest" | "rpyc".
+    node_type = Column(String(8), nullable=False, server_default="rpyc")
+    xray_instances = relationship(
+        "NodeXRayInstance", back_populates="node", cascade="all, delete-orphan"
+    )
 
 
 class NodeUserUsage(Base):
@@ -324,6 +330,36 @@ class NodeUserUsage(Base):
     node_id = Column(Integer, ForeignKey("nodes.id"))
     node = relationship("Node", back_populates="user_usages")
     used_traffic = Column(BigInteger, default=0)
+
+
+class NodeXRayInstance(Base):
+    """
+    A single xray process running on a node (or on the local/master core when
+    node_id is NULL). A node can run several instances, each owning a disjoint
+    set of inbound tags and bound to its own gRPC API port. This is the data
+    layer for multi-core: existing single-core deployments simply have one
+    instance named "default" owning every inbound.
+    """
+    __tablename__ = "node_xray_instances"
+    __table_args__ = (
+        # NULL node_id == local/master core. SQL treats NULLs as distinct, so
+        # uniqueness is only enforced per concrete node, which is the intent.
+        UniqueConstraint("node_id", "name"),
+        UniqueConstraint("node_id", "api_port"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    node_id = Column(
+        Integer, ForeignKey("nodes.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    node = relationship("Node", back_populates="xray_instances")
+    name = Column(String(64), nullable=False, server_default="default")
+    api_port = Column(Integer, nullable=False)
+    # JSON list of inbound tags this instance is responsible for. Empty list
+    # means "all inbounds not claimed by another instance".
+    inbound_tags = Column(JSON, nullable=False, default=list)
+    status = Column(Enum(NodeStatus), nullable=False, default=NodeStatus.connecting)
+    created_at = Column(DateTime, default=datetime.utcnow)
 
 
 class NodeUsage(Base):
