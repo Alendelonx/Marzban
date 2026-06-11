@@ -6,6 +6,7 @@ from app.utils.store import DictStorage
 from app.utils.system import check_port
 from app.xray import operations
 from app.xray.config import XRayConfig
+from app.xray.config_manager import XRayConfigManager
 from app.xray.core import XRayCore
 from app.xray.node import XRayNode
 from config import XRAY_ASSETS_PATH, XRAY_EXECUTABLE_PATH, XRAY_JSON
@@ -25,6 +26,12 @@ finally:
     del api_port
 
 api = XRayAPI(config.api_host, config.api_port)
+
+# Instance-aware view over `config` for multi-core orchestration. Additive:
+# existing code keeps reading `xray.config` directly; the default instance owns
+# every inbound, so single-core behaviour is unchanged. Keep them in sync when
+# the master config is swapped (see routers/core.py).
+config_manager = XRayConfigManager(config)
 
 nodes: Dict[int, XRayNode] = {}
 
@@ -69,6 +76,7 @@ def hosts(storage: dict):
 
 __all__ = [
     "config",
+    "config_manager",
     "hosts",
     "core",
     "api",
@@ -78,6 +86,7 @@ __all__ = [
     "exc",
     "types",
     "XRayConfig",
+    "XRayConfigManager",
     "XRayCore",
     "XRayNode",
 ]
